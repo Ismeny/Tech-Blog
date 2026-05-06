@@ -1,0 +1,41 @@
+{
+  "scan_date": "2026-05-06",
+  "repository": "fashion-blog",
+  "branch": "cursor/vulnerability-hunter-findings-ae64",
+  "files_scanned": 22,
+  "findings": [
+    {
+      "severity": "high",
+      "location": "server.js:17-18",
+      "description": "The Express session secret is hardcoded as `'Super secret secret'` directly in source code. This static, easily-guessable value is used to sign session cookies (HMAC). Any attacker who reads the source code (or guesses the trivial string) can forge valid session cookies and impersonate any user.",
+      "impact": "An attacker can craft arbitrary session cookies containing any `user_id` and `logged_in: true`. This allows full account takeover of any user — create/delete projects, post comments as other users, access profile data.",
+      "verified": true,
+      "attack_path": "1. Attacker reads source code or guesses the trivial secret 'Super secret secret'\n2. Attacker generates a signed session cookie with { user_id: <target_id>, logged_in: true } using the known secret\n3. Attacker sends requests with the forged cookie to authenticated endpoints\n4. Server validates the cookie signature (passes since attacker used correct secret)\n5. Attacker gains full authenticated access as any user",
+      "evidence": ["server.js:17-18"],
+      "remediation": "Move the session secret to an environment variable and use a cryptographically random value (min 32 bytes). Generate with: `node -e \"console.log(require('crypto').randomBytes(64).toString('hex'))\"`",
+      "poc_video_notes": "PoC video not feasible — requires a running instance with a database. The vulnerability is trivially verifiable by reading server.js:17."
+    },
+    {
+      "severity": "medium",
+      "location": "controllers/api/userRoutes.js:6-16",
+      "description": "The user registration and login endpoints return the full User model object (including bcrypt password hash) in JSON responses without excluding the password field.",
+      "impact": "Bcrypt hashes exposed to clients. If responses are logged by intermediaries or cached, password hashes accumulate in logs. Violates defense-in-depth.",
+      "verified": true,
+      "attack_path": "1. Attacker registers via POST /api/users\n2. Server responds with full userData including password hash\n3. Attacker harvests hash from response\n4. If network logging/proxies are in place, hashes accumulate in logs",
+      "evidence": ["controllers/api/userRoutes.js:6", "controllers/api/userRoutes.js:12", "controllers/api/userRoutes.js:43"],
+      "remediation": "Exclude password from all API responses: `delete userResponse.password` or add a defaultScope to the User model.",
+      "poc_video_notes": "PoC video not feasible — requires a running instance. Verified by code trace: User.create returns full model instance, res.json serializes all fields including password."
+    },
+    {
+      "severity": "medium",
+      "location": "controllers/api/userRoutes.js:6",
+      "description": "User registration passes `req.body` directly to `User.create()` without field whitelisting. An attacker can set arbitrary model fields including `id`.",
+      "impact": "Attacker can control their own user ID (potential integrity issues). If privileged fields are ever added to the model (e.g., is_admin, role), attacker can self-elevate during registration.",
+      "verified": true,
+      "attack_path": "1. Attacker sends POST /api/users with extra fields: { name, email, password, id: 1 }\n2. Sequelize respects explicit id in create()\n3. Attacker takes a specific user ID or sets any future privileged field",
+      "evidence": ["controllers/api/userRoutes.js:6"],
+      "remediation": "Explicitly whitelist allowed fields: `const { name, email, password } = req.body; User.create({ name, email, password });`",
+      "poc_video_notes": "PoC video not feasible — requires running instance with database. Verified by code trace: req.body is spread directly into User.create with no filtering."
+    }
+  ]
+}
